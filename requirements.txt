@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+langchain
+langchain-community
+langchain-groq
+qdrant-client
+sentence-transformers
+youtube-transcript-api
+groq
+python-dotenv
+slowapi
