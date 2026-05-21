@@ -2,9 +2,8 @@ import os
 from dotenv import load_dotenv
 from youtube_transcript_api import YouTubeTranscriptApi, TranscriptsDisabled, NoTranscriptFound
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_mistralai import ChatMistralAI, MistralAIEmbeddings
 from langchain_qdrant import QdrantVectorStore
-from langchain_mistralai import ChatMistralAI
 from langchain_core.prompts import PromptTemplate
 from langchain_core.runnables import RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
@@ -18,15 +17,15 @@ QDRANT_URL = os.getenv("QDRANT_URL")
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
 
 COLLECTION_NAME = "yt_chatbot"
-EMBEDDING_DIM = 384
+EMBEDDING_DIM = 1024
 
-# Initialize embedding model once — loads on startup
-embeddings = HuggingFaceEmbeddings(
-    model_name="sentence-transformers/all-MiniLM-L6-v2",
-    model_kwargs={"device": "cpu"}
+# Mistral embeddings — no local model, no torch, no RAM issues
+embeddings = MistralAIEmbeddings(
+    api_key=MISTRAL_API_KEY,
+    model="mistral-embed"
 )
 
-# Initialize Qdrant client
+# Qdrant client
 qdrant_client = QdrantClient(
     url=QDRANT_URL,
     api_key=QDRANT_API_KEY
@@ -46,7 +45,6 @@ def ensure_collection_exists():
     )
 
 def is_video_indexed(video_id: str) -> bool:
-    """Check if a video is already indexed by looking for its chunks in the collection."""
     ensure_collection_exists()
     results = qdrant_client.scroll(
         collection_name=COLLECTION_NAME,
@@ -58,7 +56,6 @@ def is_video_indexed(video_id: str) -> bool:
     return len(results[0]) > 0
 
 def fetch_transcript(video_id: str) -> str:
-    """Fetch transcript from YouTube. Try manual EN first, then auto-generated."""
     try:
         ytt = YouTubeTranscriptApi()
         transcript_list = ytt.fetch(video_id, languages=["en"])
@@ -74,22 +71,13 @@ def fetch_transcript(video_id: str) -> str:
         raise TranscriptsDisabled(video_id)
 
 def index_video(video_id: str) -> dict:
-    """
-    Full indexing pipeline:
-    1. Check if already indexed
-    2. Fetch transcript
-    3. Chunk it
-    4. Embed and store in Qdrant with video_id as metadata
-    """
     ensure_collection_exists()
 
     if is_video_indexed(video_id):
         return {"status": "already_indexed", "chunks": 0}
 
-    # Fetch transcript
     transcript_text = fetch_transcript(video_id)
 
-    # Chunk
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=1000,
         chunk_overlap=200
@@ -99,7 +87,6 @@ def index_video(video_id: str) -> dict:
         metadatas=[{"video_id": video_id}]
     )
 
-    # Embed and store
     QdrantVectorStore.from_documents(
         documents=chunks,
         embedding=embeddings,
@@ -112,19 +99,11 @@ def index_video(video_id: str) -> dict:
     return {"status": "indexed", "chunks": len(chunks)}
 
 def answer_question(video_id: str, question: str) -> str:
-    """
-    RAG pipeline:
-    1. Embed the question
-    2. Retrieve top-4 chunks for this video_id
-    3. Build prompt with context
-    4. Get answer from Mistral
-    """
     ensure_collection_exists()
 
     if not is_video_indexed(video_id):
         raise ValueError("Video not indexed yet")
 
-    # Connect to existing collection
     vectorstore = QdrantVectorStore(
         client=qdrant_client,
         collection_name=COLLECTION_NAME,

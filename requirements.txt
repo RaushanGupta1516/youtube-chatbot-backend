@@ -3,9 +3,10 @@ uvicorn
 langchain
 langchain-community
 langchain-groq
+langchain-qdrant
+langchain-mistralai
+langchain-text-splitters
 qdrant-client
-sentence-transformers
 youtube-transcript-api
-groq
 python-dotenv
 slowapi
