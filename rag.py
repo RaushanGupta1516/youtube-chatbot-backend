@@ -1,6 +1,5 @@
 import os
 from dotenv import load_dotenv
-from youtube_transcript_api import YouTubeTranscriptApi, TranscriptsDisabled, NoTranscriptFound
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_mistralai import ChatMistralAI, MistralAIEmbeddings
 from langchain_qdrant import QdrantVectorStore
@@ -19,13 +18,11 @@ QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
 COLLECTION_NAME = "yt_chatbot"
 EMBEDDING_DIM = 1024
 
-# Mistral embeddings — no local model, no torch, no RAM issues
 embeddings = MistralAIEmbeddings(
     api_key=MISTRAL_API_KEY,
     model="mistral-embed"
 )
 
-# Qdrant client
 qdrant_client = QdrantClient(
     url=QDRANT_URL,
     api_key=QDRANT_API_KEY
@@ -55,35 +52,18 @@ def is_video_indexed(video_id: str) -> bool:
     )
     return len(results[0]) > 0
 
-def fetch_transcript(video_id: str) -> str:
-    try:
-        ytt = YouTubeTranscriptApi()
-        transcript_list = ytt.fetch(video_id, languages=["en"])
-        return " ".join([t.text for t in transcript_list])
-    except NoTranscriptFound:
-        try:
-            ytt = YouTubeTranscriptApi()
-            transcript_list = ytt.fetch(video_id)
-            return " ".join([t.text for t in transcript_list])
-        except Exception:
-            raise NoTranscriptFound(video_id, ["en"])
-    except TranscriptsDisabled:
-        raise TranscriptsDisabled(video_id)
-
-def index_video(video_id: str) -> dict:
+def index_video(video_id: str, transcript: str) -> dict:
     ensure_collection_exists()
 
     if is_video_indexed(video_id):
         return {"status": "already_indexed", "chunks": 0}
-
-    transcript_text = fetch_transcript(video_id)
 
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=1000,
         chunk_overlap=200
     )
     chunks = splitter.create_documents(
-        texts=[transcript_text],
+        texts=[transcript],
         metadatas=[{"video_id": video_id}]
     )
 
